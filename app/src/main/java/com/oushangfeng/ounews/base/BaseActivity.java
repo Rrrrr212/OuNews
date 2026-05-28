@@ -47,7 +47,9 @@ import com.socks.library.KLog;
 import com.zhy.changeskin.SkinManager;
 
 import rx.Observable;
+import rx.Subscription;
 import rx.functions.Action1;
+import rx.subscriptions.CompositeSubscription;
 
 /**
  * ClassName: BaseActivity<p>
@@ -119,6 +121,16 @@ public abstract class BaseActivity<T extends BasePresenter> extends AppCompatAct
      * 结束Activity的可观测对象
      */
     private Observable<Boolean> mFinishObservable;
+    
+    /**
+     * 管理所有订阅，防止内存泄漏
+     */
+    protected CompositeSubscription mCompositeSubscription;
+    
+    /**
+     * 管理所有 RxBus 订阅
+     */
+    private java.util.Map<Object, Observable> mRxBusObservables = new java.util.HashMap<>();
 
     /**
      * 跳转的类
@@ -129,6 +141,8 @@ public abstract class BaseActivity<T extends BasePresenter> extends AppCompatAct
     protected void onCreate(Bundle savedInstanceState) {
 
         super.onCreate(savedInstanceState);
+        
+        mCompositeSubscription = new CompositeSubscription();
 
         if (getClass().isAnnotationPresent(ActivityFragmentInject.class)) {
             ActivityFragmentInject annotation = getClass().getAnnotation(ActivityFragmentInject.class);
@@ -204,11 +218,35 @@ public abstract class BaseActivity<T extends BasePresenter> extends AppCompatAct
             mPresenter.onDestroy();
         }
 
-        if (mFinishObservable != null) {
-            RxBus.get().unregister("finish", mFinishObservable);
+        // 取消所有订阅
+        if (mCompositeSubscription != null && !mCompositeSubscription.isUnsubscribed()) {
+            mCompositeSubscription.unsubscribe();
+        }
+        
+        // 取消所有 RxBus 订阅
+        for (java.util.Map.Entry<Object, Observable> entry : mRxBusObservables.entrySet()) {
+            RxBus.get().unregister(entry.getKey(), entry.getValue());
         }
 
         ViewUtil.fixInputMethodManagerLeak(this);
+    }
+    
+    /**
+     * 注册 RxBus 并管理订阅
+     */
+    protected <T> Observable<T> registerRxBus(@NonNull Object tag, @NonNull Class<T> clazz) {
+        Observable<T> observable = RxBus.get().register(tag, clazz);
+        mRxBusObservables.put(tag, observable);
+        return observable;
+    }
+    
+    /**
+     * 添加订阅到 CompositeSubscription
+     */
+    protected void addSubscription(Subscription subscription) {
+        if (mCompositeSubscription != null && subscription != null) {
+            mCompositeSubscription.add(subscription);
+        }
     }
 
     @Override
@@ -415,8 +453,8 @@ public abstract class BaseActivity<T extends BasePresenter> extends AppCompatAct
      * 订阅结束自己的事件，这里使用来结束导航的Activity
      */
     private void initFinishRxBus() {
-        mFinishObservable = RxBus.get().register("finish", Boolean.class);
-        mFinishObservable.subscribe(new Action1<Boolean>() {
+        mFinishObservable = registerRxBus("finish", Boolean.class);
+        Subscription subscription = mFinishObservable.subscribe(new Action1<Boolean>() {
             @Override
             public void call(Boolean themeChange) {
                 try {
@@ -437,6 +475,7 @@ public abstract class BaseActivity<T extends BasePresenter> extends AppCompatAct
                 }
             }
         });
+        addSubscription(subscription);
     }
 
     protected void showSnackbar(String msg) {

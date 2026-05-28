@@ -5,6 +5,7 @@ import android.support.annotation.CallSuper;
 import com.oushangfeng.ounews.callback.RequestCallback;
 
 import rx.Subscription;
+import rx.subscriptions.CompositeSubscription;
 
 /**
  * ClassName: BasePresenterBasePresenterImpl<p>
@@ -16,11 +17,12 @@ import rx.Subscription;
  */
 public class BasePresenterImpl<T extends BaseView, V> implements BasePresenter, RequestCallback<V> {
 
-    protected Subscription mSubscription;
+    protected CompositeSubscription mCompositeSubscription;
     protected T mView;
 
     public BasePresenterImpl(T view) {
         mView = view;
+        mCompositeSubscription = new CompositeSubscription();
     }
 
     @Override
@@ -29,10 +31,19 @@ public class BasePresenterImpl<T extends BaseView, V> implements BasePresenter, 
 
     @Override
     public void onDestroy() {
-        if (mSubscription != null && !mSubscription.isUnsubscribed()) {
-            mSubscription.unsubscribe();
+        if (mCompositeSubscription != null && !mCompositeSubscription.isUnsubscribed()) {
+            mCompositeSubscription.unsubscribe();
         }
         mView = null;
+    }
+    
+    /**
+     * 添加订阅到 CompositeSubscription
+     */
+    protected void addSubscription(Subscription subscription) {
+        if (mCompositeSubscription != null && subscription != null) {
+            mCompositeSubscription.add(subscription);
+        }
     }
 
 

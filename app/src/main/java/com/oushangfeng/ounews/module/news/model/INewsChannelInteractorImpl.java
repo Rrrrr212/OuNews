@@ -58,86 +58,90 @@ public class INewsChannelInteractorImpl
                             subscriber.onNext(map);
                         } else {
 
-                            // 因为名称是唯一的查到即更新其选中状态即可
+                            // 因为名称是唯一的查到即更新其选中状态即可，使用事务包裹
+                            dao.getSession().runInTx(new Runnable() {
+                                @Override
+                                public void run() {
+                                    if (selectState) {
+                                        KLog.e("做增操作: " + channelName + ";" + selectState);
+                                        // 找到它的信息
+                                        final NewsChannelTable table = dao.queryBuilder()
+                                                .where(NewsChannelTableDao.Properties.NewsChannelName
+                                                        .eq(channelName)).unique();
 
-                            if (selectState) {
-                                KLog.e("做增操作: " + channelName + ";" + selectState);
-                                // 找到它的信息
-                                final NewsChannelTable table = dao.queryBuilder()
-                                        .where(NewsChannelTableDao.Properties.NewsChannelName
-                                                .eq(channelName)).unique();
+                                        // 它原来的位置
+                                        final int originPos = table.getNewsChannelIndex();
 
-                                // 它原来的位置
-                                final int originPos = table.getNewsChannelIndex();
+                                        // 得到现在应该所处位置
+                                        final long toPos = dao.queryBuilder()
+                                                .where(NewsChannelTableDao.Properties.NewsChannelSelect
+                                                        .eq(true)).buildCount().count();
 
-                                // 得到现在应该所处位置
-                                final long toPos = dao.queryBuilder()
-                                        .where(NewsChannelTableDao.Properties.NewsChannelSelect
-                                                .eq(true)).buildCount().count();
+                                        // gt大于   lt小于   ge大于等于   le 小于等于
 
-                                // gt大于   lt小于   ge大于等于   le 小于等于
+                                        // 找到比它位置小的没被选中的
+                                        final List<NewsChannelTable> smallChannelTables = dao.queryBuilder()
+                                                .where(NewsChannelTableDao.Properties.NewsChannelIndex
+                                                                .lt(originPos),
+                                                        NewsChannelTableDao.Properties.NewsChannelSelect
+                                                                .eq(false)).build().list();
+                                        for (NewsChannelTable s : smallChannelTables) {
+                                            s.setNewsChannelIndex(s.getNewsChannelIndex() + 1);
+                                            dao.update(s);
+                                        }
 
-                                // 找到比它位置小的没被选中的
-                                final List<NewsChannelTable> smallChannelTables = dao.queryBuilder()
-                                        .where(NewsChannelTableDao.Properties.NewsChannelIndex
-                                                        .lt(originPos),
-                                                NewsChannelTableDao.Properties.NewsChannelSelect
+                                        // 更新它
+                                        table.setNewsChannelSelect(true);
+                                        table.setNewsChannelIndex((int) toPos);
+
+                                        dao.update(table);
+
+                                    } else {
+                                        KLog.e("做删操作: " + channelName + ";" + selectState);
+
+                                        // 找到它的信息
+                                        final NewsChannelTable table = dao.queryBuilder()
+                                                .where(NewsChannelTableDao.Properties.NewsChannelName
+                                                        .eq(channelName)).unique();
+
+                                        // 它原来的位置
+                                        final int originPos = table.getNewsChannelIndex();
+
+                                        // 得到现在应该所处位置，就是末尾
+                                        final int nowPos = dao.loadAll().size() - 1;
+
+                                        // 未选中的
+                                        final List<NewsChannelTable> unSelectChannels = dao.queryBuilder()
+                                                .where(NewsChannelTableDao.Properties.NewsChannelSelect
                                                         .eq(false)).build().list();
-                                for (NewsChannelTable s : smallChannelTables) {
-                                    s.setNewsChannelIndex(s.getNewsChannelIndex() + 1);
-                                    dao.update(s);
+                                        // 位置全部减1
+                                        for (NewsChannelTable s : unSelectChannels) {
+                                            s.setNewsChannelIndex(s.getNewsChannelIndex() - 1);
+                                            dao.update(s);
+                                        }
+
+                                        // 选中的并且比它位置大的
+                                        final List<NewsChannelTable> bigChannels = dao.queryBuilder()
+                                                .where(NewsChannelTableDao.Properties.NewsChannelSelect
+                                                                .eq(true),
+                                                        NewsChannelTableDao.Properties.NewsChannelIndex
+                                                                .gt(originPos)).build().list();
+                                        // 位置全部减1
+                                        for (NewsChannelTable b : bigChannels) {
+                                            b.setNewsChannelIndex(b.getNewsChannelIndex() - 1);
+                                            dao.update(b);
+                                        }
+
+
+                                        // 更新它
+                                        table.setNewsChannelSelect(false);
+                                        table.setNewsChannelIndex(nowPos);
+
+                                        dao.update(table);
+
+                                    }
                                 }
-
-                                // 更新它
-                                table.setNewsChannelSelect(true);
-                                table.setNewsChannelIndex((int) toPos);
-
-                                dao.update(table);
-
-                            } else {
-                                KLog.e("做删操作: " + channelName + ";" + selectState);
-
-                                // 找到它的信息
-                                final NewsChannelTable table = dao.queryBuilder()
-                                        .where(NewsChannelTableDao.Properties.NewsChannelName
-                                                .eq(channelName)).unique();
-
-                                // 它原来的位置
-                                final int originPos = table.getNewsChannelIndex();
-
-                                // 得到现在应该所处位置，就是末尾
-                                final int nowPos = dao.loadAll().size() - 1;
-
-                                // 未选中的
-                                final List<NewsChannelTable> unSelectChannels = dao.queryBuilder()
-                                        .where(NewsChannelTableDao.Properties.NewsChannelSelect
-                                                .eq(false)).build().list();
-                                // 位置全部减1
-                                for (NewsChannelTable s : unSelectChannels) {
-                                    s.setNewsChannelIndex(s.getNewsChannelIndex() - 1);
-                                    dao.update(s);
-                                }
-
-                                // 选中的并且比它位置大的
-                                final List<NewsChannelTable> bigChannels = dao.queryBuilder()
-                                        .where(NewsChannelTableDao.Properties.NewsChannelSelect
-                                                        .eq(true),
-                                                NewsChannelTableDao.Properties.NewsChannelIndex
-                                                        .gt(originPos)).build().list();
-                                // 位置全部减1
-                                for (NewsChannelTable b : bigChannels) {
-                                    b.setNewsChannelIndex(b.getNewsChannelIndex() - 1);
-                                    dao.update(b);
-                                }
-
-
-                                // 更新它
-                                table.setNewsChannelSelect(false);
-                                table.setNewsChannelIndex(nowPos);
-
-                                dao.update(table);
-
-                            }
+                            });
 
                             // 只做数据库操作，不关心结果直接调用完成
                             subscriber.onCompleted();
@@ -182,54 +186,60 @@ public class INewsChannelInteractorImpl
                 final NewsChannelTableDao dao = ((App) App.getContext())
                         .getDaoSession().getNewsChannelTableDao();
 
-                // 交换前此位置对应的频道
-                final NewsChannelTable fromChannel = dao.queryBuilder()
-                        .where(NewsChannelTableDao.Properties.NewsChannelIndex.eq(fromPos))
-                        .unique();
+                // 交换操作使用事务包裹
+                dao.getSession().runInTx(new Runnable() {
+                    @Override
+                    public void run() {
+                        // 交换前此位置对应的频道
+                        final NewsChannelTable fromChannel = dao.queryBuilder()
+                                .where(NewsChannelTableDao.Properties.NewsChannelIndex.eq(fromPos))
+                                .unique();
 
-                final int fromPosition = fromChannel.getNewsChannelIndex();
+                        final int fromPosition = fromChannel.getNewsChannelIndex();
 
-                // 交换前此位置将要去的对应的频道
-                final NewsChannelTable toChannel = dao.queryBuilder()
-                        .where(NewsChannelTableDao.Properties.NewsChannelIndex.eq(toPos)).unique();
+                        // 交换前此位置将要去的对应的频道
+                        final NewsChannelTable toChannel = dao.queryBuilder()
+                                .where(NewsChannelTableDao.Properties.NewsChannelIndex.eq(toPos)).unique();
 
-                final int toPosition = toChannel.getNewsChannelIndex();
+                        final int toPosition = toChannel.getNewsChannelIndex();
 
-                if (Math.abs(fromPosition - toPosition) == 1) {
-                    // 相邻的交换，只需要调整两个位置即可
-                    KLog.e("相邻的交换，只需要调整两个位置即可");
-                    fromChannel.setNewsChannelIndex(toPosition);
-                    toChannel.setNewsChannelIndex(fromPosition);
-                    dao.update(fromChannel);
-                    dao.update(toChannel);
-                } else if (fromPosition - toPosition > 0) {
-                    //  开始的位置大于要去的位置,往前移
-                    KLog.e("开始的位置大于要去的位置,往前移");
-                    final List<NewsChannelTable> moveChannels = dao.queryBuilder()
-                            .where(NewsChannelTableDao.Properties.NewsChannelIndex
-                                    .between(toPosition, fromPosition - 1)).build().list();
-                    // 全部加一
-                    for (NewsChannelTable c : moveChannels) {
-                        c.setNewsChannelIndex(c.getNewsChannelIndex() + 1);
-                        dao.update(c);
+                        if (Math.abs(fromPosition - toPosition) == 1) {
+                            // 相邻的交换，只需要调整两个位置即可
+                            KLog.e("相邻的交换，只需要调整两个位置即可");
+                            fromChannel.setNewsChannelIndex(toPosition);
+                            toChannel.setNewsChannelIndex(fromPosition);
+                            dao.update(fromChannel);
+                            dao.update(toChannel);
+                        } else if (fromPosition - toPosition > 0) {
+                            //  开始的位置大于要去的位置,往前移
+                            KLog.e("开始的位置大于要去的位置,往前移");
+                            final List<NewsChannelTable> moveChannels = dao.queryBuilder()
+                                    .where(NewsChannelTableDao.Properties.NewsChannelIndex
+                                            .between(toPosition, fromPosition - 1)).build().list();
+                            // 全部加一
+                            for (NewsChannelTable c : moveChannels) {
+                                c.setNewsChannelIndex(c.getNewsChannelIndex() + 1);
+                                dao.update(c);
+                            }
+                            fromChannel.setNewsChannelIndex(toPosition);
+                            dao.update(fromChannel);
+                        } else if (fromPosition - toPosition < 0) {
+                            //  开始的位置小于要去的位置,往后移
+                            KLog.e("开始的位置小于要去的位置,往后移: " + toPosition + ";" + fromPosition);
+                            final List<NewsChannelTable> moveChannels = dao.queryBuilder()
+                                    .where(NewsChannelTableDao.Properties.NewsChannelIndex
+                                            .between(fromPosition + 1, toPosition)).build().list();
+                            KLog.e(moveChannels.size());
+                            // 全部减一
+                            for (NewsChannelTable c : moveChannels) {
+                                c.setNewsChannelIndex(c.getNewsChannelIndex() - 1);
+                                dao.update(c);
+                            }
+                            fromChannel.setNewsChannelIndex(toPosition);
+                            dao.update(fromChannel);
+                        }
                     }
-                    fromChannel.setNewsChannelIndex(toPosition);
-                    dao.update(fromChannel);
-                } else if (fromPosition - toPosition < 0) {
-                    //  开始的位置小于要去的位置,往后移
-                    KLog.e("开始的位置小于要去的位置,往后移: " + toPosition + ";" + fromPosition);
-                    final List<NewsChannelTable> moveChannels = dao.queryBuilder()
-                            .where(NewsChannelTableDao.Properties.NewsChannelIndex
-                                    .between(fromPosition + 1, toPosition)).build().list();
-                    KLog.e(moveChannels.size());
-                    // 全部减一
-                    for (NewsChannelTable c : moveChannels) {
-                        c.setNewsChannelIndex(c.getNewsChannelIndex() - 1);
-                        dao.update(c);
-                    }
-                    fromChannel.setNewsChannelIndex(toPosition);
-                    dao.update(fromChannel);
-                }
+                });
 
                 subscriber.onCompleted();
 
